@@ -26,7 +26,8 @@ def to_jpeg(image: Image.Image | bytes) -> bytes:
     return buffer.getvalue()
 
 
-def zoomed_views(grid: bytes, columns: int = 2, rows: int = 2) -> list[bytes]:
+def zoomed_views(grid: bytes, columns: int = 2, rows: int = 2, paint: bytes | None = None) -> list[bytes]:
+    """Close-ups framed on the white render `grid`; cut from `paint` (the same views on another background) when given."""
     image = Image.open(io.BytesIO(grid)).convert("RGB")
     pixels = np.asarray(image)
     width, height = image.width // columns, image.height // rows
@@ -41,6 +42,7 @@ def zoomed_views(grid: bytes, columns: int = 2, rows: int = 2) -> list[bytes]:
     sides = [max(box[2] - box[0], box[3] - box[1]) for box in boxes if box is not None]
     side = min(min(width, height), int(max(sides, default=min(width, height)) * 1.16) + 2)
     output = min(VIEW_MAX, max(VIEW_MIN, side))
+    painted = Image.open(io.BytesIO(paint)).convert("RGB") if paint is not None else None
     views = []
     for index, box in enumerate(boxes):
         row, column = divmod(index, columns)
@@ -49,7 +51,7 @@ def zoomed_views(grid: bytes, columns: int = 2, rows: int = 2) -> list[bytes]:
         center_y = (box[1] + box[3]) // 2 if box else tile_top + height // 2
         left = min(max(center_x - side // 2, tile_left), tile_left + width - side)
         top = min(max(center_y - side // 2, tile_top), tile_top + height - side)
-        crop = image.crop((left, top, left + side, top + side))
+        crop = (painted if paint is not None else image).crop((left, top, left + side, top + side))
         if side != output:
             crop = crop.resize((output, output), Image.Resampling.LANCZOS)
         views.append(to_jpeg(crop))
@@ -84,3 +86,13 @@ def object_closeup(image: bytes) -> bytes | None:
     scale = CLOSEUP_SIDE / max(crop.size)
     return to_jpeg(crop.resize((max(1, round(crop.width * scale)), max(1, round(crop.height * scale))),
                                Image.Resampling.LANCZOS))
+
+
+def photo_background(image: bytes) -> str | None:
+    """bg (12-08): the photo's background colour as a hex string (median of a 16-pixel border), or None when it is near white."""
+    rgb = np.asarray(Image.open(io.BytesIO(image)).convert("RGB"), dtype=np.uint8)
+    border = np.concatenate([rgb[:16].reshape(-1, 3), rgb[-16:].reshape(-1, 3), rgb[:, :16].reshape(-1, 3), rgb[:, -16:].reshape(-1, 3)])
+    colour = np.median(border, axis=0).astype(int)
+    if colour.min() >= 245:
+        return None
+    return "%02x%02x%02x" % tuple(int(v) for v in colour)

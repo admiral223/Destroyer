@@ -1,7 +1,7 @@
 # Third-party notices
 
-`miner404/patch.py` is copied from kaito0311/3d-gen-sub@1b32e25f8564 `worker/patch.py`, and the SEARCH/REPLACE edit
-request text in `miner404/prompts.py` follows its `PATCH_ASK`.
+`miner404/patch.py` and the SEARCH/REPLACE edit request text in `miner404/prompts.py` come from a
+project released under the MIT License below.
 
 MIT License
 
