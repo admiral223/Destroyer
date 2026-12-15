@@ -4,6 +4,7 @@ No model call. Only the 15 degree tilt line of the chain wrapper is changed, and
 from __future__ import annotations
 
 import io
+import re
 from collections.abc import Callable
 
 import numpy as np
@@ -15,10 +16,21 @@ LINE = "root.rotation.x = 15 * Math.PI / 180;"
 DEFAULT = 15
 ANGLES = (15, 22, 30)  # never below the default (lowering lost in earlier duels); no 40: near a stand-up, which lost 0W 5L 1D in R8
 MARGIN = 0.02  # outline overlap an angle must gain over the default to replace it
+FINAL = 22  # the shipped module pitches a low object at this angle when its tilt line still holds the default
+_LOW_DEFAULT = re.compile(r"(if \(__low\.y < 0\.5 \* Math\.max\(__low\.x, __low\.z\) && Math\.min\(__low\.x, __low\.z\) >= "
+                          r"0\.25 \* Math\.max\(__low\.x, __low\.z\)\) root\.rotation\.x = )15( \* Math\.PI / 180;)")
 
 
 def with_angle(source: str, angle: int) -> str:
     return source.replace(LINE, f"root.rotation.x = {angle} * Math.PI / 180;", 1)
+
+
+def raise_low(source: str | None) -> str | None:
+    """The module to ship: its low-object tilt line at FINAL degrees when that line still holds the default. A module
+    with another angle (22 or 30 chosen from the photo), no tilt line or more than one is returned as it is."""
+    if not source or len(_LOW_DEFAULT.findall(source)) != 1:
+        return source
+    return _LOW_DEFAULT.sub(rf"\g<1>{FINAL}\g<2>", source, count=1)
 
 
 def _mask(png: bytes) -> np.ndarray:

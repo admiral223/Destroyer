@@ -1854,10 +1854,11 @@ def run(image: bytes, seed: int, calls: ModelCalls, renderer: Renderer, plan: St
     except Exception:
         shipped = pipeline.best_so_far  # the same reject-only check: a module that stretches its whole object is not shipped
         if shipped and not stretches_whole_object(shipped) and not stretches_by_edits(shipped):
-            return shipped
-        return fallback_module(image)
-    return add_mid_tilt(source, image, lambda untilted: pipeline.renderer.render(untilted, MID_TILT_VIEW),
-                        (APIConnectionError, CallFailed, WitnessError, ExchangePending, RenderUnavailable))
+            return angle.raise_low(shipped)
+        return angle.raise_low(fallback_module(image))
+    final = add_mid_tilt(source, image, lambda untilted: pipeline.renderer.render(untilted, MID_TILT_VIEW),
+                         (APIConnectionError, CallFailed, WitnessError, ExchangePending, RenderUnavailable))
+    return angle.raise_low(final)
 
 
 ROUND_COST = {("gpt-6-astra", "high"): (494, 10313), ("gpt-6.2-sol", "xhigh"): (10712, 9125), ("gpt-6.2-sol", "high"): (748, 9575)}

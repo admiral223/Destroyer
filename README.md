@@ -10,6 +10,8 @@ Pose steps:
   15-degree pitch.
 - 22 or 30 degrees replace 15 when that angle's level front outline matches the object's outline in the photo
   clearly better (`miner404/angle.py`; renders and arithmetic, no model call).
+- A low object still at 15 degrees after that check is shipped at 22 degrees (`raise_low` in `miner404/angle.py`,
+  applied to the module `run()` returns); drafts are built and compared at 15.
 - When the photo clearly shows the object from above, a mid-height object (height from half to 0.7 of its width
   or depth) gets a pitch line too, at the angle that matches the photo (`miner404/tiltpick.py`; renders and
   arithmetic, no model call).
