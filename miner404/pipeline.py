@@ -68,6 +68,22 @@ REPAIR_OFFSET = 5000
 SELECT_ID = 9000
 FINAL_SELECT_ID = 9800
 TEXT_READ_ID = 9985  # the text read-out before the drafts
+# Lettering: when the text read finds text, lettering.js is put before every module and its notes go to the module writer.
+LETTERING_JS = __import__("pathlib").Path(__file__).with_name("lettering.js").read_text(encoding="utf-8").strip() + "\n\n"
+LETTERING_LINES = LETTERING_JS.count("\n")
+_LINE_REF = re.compile(r"\bline (\d+)(?![\d.])|\((\d+)(?=:\d+\))")
+LETTERING_NOTES = (
+    "The lettering helper is already in the module (do not define or copy it): start generate() with "
+    "`const L = lettering404(THREE);`. `L.label(text or [lines], {size, bg, color, dot, align, spacing, bold})` -> a DataTexture "
+    "with the text centered (size 256, 512 by itself for long text), for the `map` of that part's material "
+    "(`new THREE.MeshStandardMaterial({ map, roughness })`; the geometry needs UVs). For text inside a larger print, "
+    "`L.paint(size, bgHex, (set, rect, disc, n) => {...})` -> a DataTexture: `set(x, y, hex)`, `rect(x0, y0, x1, y1, hex)`, "
+    "`disc(cx, cy, r, hex)`, pixel y runs downward; inside it `L.text(set, text, x, y, dot, hex, {spacing, bold})` writes "
+    "legible letters with a built-in 5x8 font (A-Z, a-z, 0-9, common signs; `dot` = pixels per font dot; returns the width) "
+    "and `L.textWidth(text, dot)` measures. Never write your own font for these letters. The font has Latin letters, digits "
+    "and common signs only: draw text in any other script (Cyrillic, Greek, Chinese, Japanese, Korean, Arabic and others) "
+    "with your own per-pixel strokes in that part's `L.paint` callback, shaped as the photo shows it. Texture memory stays "
+    "within 4 MB: the textures that carry this text come first.\n")
 TEXT_CHECK_ID = 9984  # a second, independent text read; only items both reads agree on are passed on
 FACE_ON_ID = 9960  # fo2: the face-on question (only when geometry and photo agree)
 FO_FLAT = 0.21  # fo2: draft height under this fraction of max(width, depth), wrapper tilt removed
@@ -798,9 +814,22 @@ class Pipeline:
         self.salt = 0
         self.background = photo_background(image)  # bg: None when the photo background is near white
         self.capped: set[int] = set()  # request ids whose reply stopped at its output cap (incomplete, reason max_output_tokens)
+        self.lettering = False  # True once the text read found text: lettering.js goes before every module
 
     def wrap(self, raw: str, wrapper: str | None = None) -> str:
-        return normalize(raw, self.wrapper if wrapper is None else wrapper)
+        return (LETTERING_JS if self.lettering else "") + normalize(raw, self.wrapper if wrapper is None else wrapper)
+
+    def own_lines(self, errors: str) -> str:
+        """Validator errors with line numbers moved back past lettering.js to the model's own text."""
+        if not self.lettering:
+            return errors
+
+        def back(m):
+            n = int(m.group(1) or m.group(2))
+            if n <= LETTERING_LINES:
+                return m.group(0)
+            return f"line {n - LETTERING_LINES}" if m.group(1) else f"({n - LETTERING_LINES}"
+        return _LINE_REF.sub(back, errors)
 
     def merge_call(self, request_id: int, parent: Candidate, child: Candidate) -> Call:
         image = lambda b: {"type": "input_image", "image_url": data_url(b), "detail": "high"}
@@ -1237,7 +1266,7 @@ class Pipeline:
         repairs = [  # a module over the vertex cap and nothing else gets edits that lower its vertex count (vertex_call)
             self.vertex_call(calls[index].request_id + REPAIR_OFFSET, raw, vertex_count(errors)) if vertex_count(errors) else
             self.module_call(calls[index].request_id + REPAIR_OFFSET, SOL, calls[index].effort, [
-                {"type": "input_text", "text": prompts.REPAIR.format(errors=errors, source=raw)}])
+                {"type": "input_text", "text": prompts.REPAIR.format(errors=self.own_lines(errors), source=raw)}])
             for index, raw, errors in rejected
         ]
         if LOW_BUDGET:  # each repair is held as what it writes: a full repair writes the whole module again (held at the
@@ -1375,9 +1404,12 @@ class Pipeline:
                              f'{item.get("style", "")}; size: {item.get("size", "")}')
         if not lines:
             return ""
+        self.lettering = True
         return ("\n\nVISIBLE TEXT IN THE PHOTO (read once from the photo, letter by letter): reproduce every item below exactly as "
                 "written here, letter by letter (keep unusual spellings), in the same place, colour, style and size, and keep all "
-                "of it in every version of the module; never drop text that another version had.\n" + "\n".join(lines))
+                "of it in every version of the module; never drop text that another version had. Draw each item in Latin letters, digits and common signs with the "
+                "lettering helper's built-in font (other scripts by hand, as the photo shows them): `L.label` as the material map of the part that carries it, or `L.text` inside that "
+                "part's `L.paint` texture (`L.paint(512, ...)` for long or small text; one 512 texture uses a quarter of the 4 MB texture memory), large enough to read in the four close-ups.\n" + LETTERING_NOTES + "\n".join(lines))
 
     def run_stages(self, plan: StagePlan) -> str:
         if not self.slant_routed:  # rounds 3 and 5 keep their short guide only when a long thin object slants across the photo
